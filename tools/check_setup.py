@@ -64,7 +64,7 @@ def scan(path, since):
                 bash_calls.add(block.get("id"))
                 call = block.get("input") or {}
                 reason = waste_guard.check(str(call.get("command") or ""), call.get("run_in_background") is True,
-                                           cwd=record.get("cwd") or "/")
+                                           cwd=record.get("cwd") or "/unknown")
                 if reason:
                     found.append(("disk" if reason == waste_guard.DISK else "build", day))
             if block.get("type") == "tool_result" and block.get("tool_use_id") in bash_calls:

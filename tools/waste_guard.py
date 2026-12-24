@@ -7,7 +7,7 @@
 Both are also found inside ssh, sh -c, docker exec and local shell scripts that the command runs.
 
 A command it cannot parse is allowed. Tests: test_waste_guard.py
-shortcut: does not follow variables (except $engine), `cd / && find .`, make, npm or scripts that an earlier command
+shortcut: does not follow variables (except $engine), du, tree, other languages, make, npm or scripts that an earlier command
 copied to a server; add those if the logs show them.
 """
 import json
@@ -27,6 +27,8 @@ SHELLS = {"sh", "bash", "zsh", "dash", "ash"}
 ENGINES = {"docker", "podman", "nerdctl", "buildah", "docker-compose", "podman-compose"}
 WRAPPERS = {"sudo", "env", "nohup", "nice", "ionice", "time", "command", "exec", "rtk", "xargs", "stdbuf", "timeout",
             "gtimeout", "do", "then", "else", "if", "while", "until", "{", "!", "$"}
+ENGINE_VALUE_FLAGS = {"-H", "--host", "-c", "--context", "-l", "--log-level", "--config", "--url", "--connection", "--root",
+                      "-f", "--file", "-p", "--project-name", "--project-directory", "--profile", "--env-file"}
 SSH_VALUE_FLAGS = set("BbcDEeFIiJLlmOopQRSWw")
 SEPARATORS = set(";|&()\n")
 MAX_SCRIPT_BYTES = 200_000
@@ -75,49 +77,67 @@ def strip_wrappers(words):
     return words, limited
 
 
-def searches_disk(words):
-    name, args = base(words[0]), words[1:]
+def without_redirects(args):
+    kept, skip = [], False
+    for arg in args:
+        if skip:
+            skip = False
+        elif re.match(r"\d*[<>]", arg):
+            skip = arg.strip("0123456789<>") == ""
+        else:
+            kept.append(arg)
+    return kept
+
+
+def searches_disk(words, at_root=False, piped=False):
+    """at_root: an earlier `cd /` made the current folder the whole disk."""
+    name, args = base(words[0]), without_redirects(words[1:])
+    roots = ROOTS | ({".", "./", "./*", "*"} if at_root else set())
     if name == "find":
         depth = args[args.index("-maxdepth") + 1:][:1] if "-maxdepth" in args else []
         if depth and depth[0].isdigit() and int(depth[0]) <= 4:
             return False
         while args and args[0] in {"-H", "-L", "-P", "-E", "-x", "-X", "-s"}:
             args = args[1:]
-        for arg in args:
-            if arg.startswith("-") or arg in {"(", "!"}:
-                return False
-            if arg in ROOTS:
-                return True
-        return False
-    plain = [arg for arg in args if not arg.startswith("-")]
-    short = "".join(arg[1:] for arg in args if re.fullmatch(r"-[A-Za-z]+", arg))
+        end = next((index for index, arg in enumerate(args) if arg.startswith("-") or arg in {"(", "!"}), len(args))
+        return bool(roots & set(args[:end] or ["."]))
+    plain, short, has_pattern = [], "", False
+    args = iter(args)
+    for arg in args:
+        if not arg.startswith("-"):
+            plain.append(arg)
+        elif arg == "--regexp" or re.fullmatch(r"-[A-Za-z]*e", arg):
+            has_pattern, short = True, short + arg[1:]
+            next(args, None)
+        elif arg.startswith("--regexp=") or arg == "--files":
+            has_pattern = True
+        elif arg in {"--recursive", "--dereference-recursive"}:
+            short += "r"
+        elif re.fullmatch(r"-[A-Za-z]+", arg):
+            short += arg[1:]
     if name == "ls":
-        return "R" in short and bool(ROOTS & set(plain))
-    recursive = name in {"rg", "ag", "fd"} or ("grep" in name and (
-        "r" in short.lower() or {"--recursive", "--dereference-recursive"} & set(args)))
-    if not recursive:
+        return "R" in short and bool(roots & set(plain or ["."]))
+    if name not in {"rg", "ag", "fd"} and not ("grep" in name and "r" in short.lower()):
         return False
-    if not ("--files" in args or "e" in short or any(arg.startswith("--regexp") for arg in args)):
-        plain = plain[1:]
-    return bool(ROOTS & set(plain))
+    folders = plain if has_pattern else plain[1:]
+    return bool(roots & set(folders or ([] if piped else ["."])))
 
 
 def builds_image(words):
     engine = base(words[0]) in ENGINES or re.fullmatch(r"\$\{?\w*(engine|docker|podman)\w*\}?", words[0], re.I)
     if not engine or "--help" in words:
         return False
-    args = words[1:]
-    for index, arg in enumerate(args):
-        if arg in {"build", "bud"}:
-            return True
-        if arg == "bake":
-            return "buildx" in args[:index]
-        if arg == "up":
-            return "--build" in args[index:]
-        if arg in {"run", "exec", "logs", "ps", "images", "builder", "pull", "push", "tag", "rm", "rmi", "inspect", "cp",
-                   "start", "stop", "restart", "down", "network", "volume", "system", "info", "version", "manifest"}:
-            return False
-    return False
+    names, args = [], iter(words[1:])
+    for arg in args:
+        if arg in ENGINE_VALUE_FLAGS:
+            next(args, None)
+        elif not arg.startswith("-"):
+            names.append(arg)
+            if arg not in {"compose", "image", "builder", "buildx"}:
+                break
+    command = names[-1] if names else ""
+    return command in {"build", "bud"} or (command == "bake" and "buildx" in names) or (
+        command == "up" and "--build" in words)
 
 
 def nested(words):
@@ -190,10 +210,11 @@ def read_script(path, written, any_text):
     return text if any_text or is_shell else ""
 
 
-def check(text, background=False, limited=False, depth=0, cwd=None, written=None, seen=None):
+def check(text, background=False, limited=False, depth=0, cwd=None, written=None, seen=None, at_root=False):
     """Return why the command is blocked, or None. cwd is None when the command runs on another machine."""
     if depth > 5:
         return None
+    at_root = at_root or cwd == "/"
     written, seen = {} if written is None else written, set() if seen is None else seen
     text, bodies, new_files = split_heredocs(text)
     text = re.sub(r"\\\n", " ", text)
@@ -216,16 +237,24 @@ def check(text, background=False, limited=False, depth=0, cwd=None, written=None
             pipeline.append(words)
             words = []
         if token != "|":
-            commands += [(item, background or token.strip("\n") == "&") for item in pipeline]
+            commands += [(item, background or token.strip("\n") == "&", index > 0) for index, item in enumerate(pipeline)]
             pipeline = []
+        commands += [(mark, False, False) for mark in token if mark in "()"]
 
-    def look_inside(inner, in_background, has_limit, folder):
-        return check(inner, in_background, has_limit, depth + 1, folder, written, seen)
+    def look_inside(inner, in_background, has_limit, folder, root=False):
+        return check(inner, in_background, has_limit, depth + 1, folder, written, seen, root)
 
-    for words, in_background in commands:
+    outer = []
+    for words, in_background, piped in commands:
+        if words == "(":
+            outer.append((cwd, at_root))
+            continue
+        if words == ")":
+            cwd, at_root = outer.pop() if outer else (cwd, at_root)
+            continue
         for word in words:
             for inner in re.findall(r"\$\((.*)\)", word, re.S) + re.findall(r"`([^`]+)`", word):
-                reason = look_inside(inner, in_background, limited, cwd)
+                reason = look_inside(inner, in_background, limited, cwd, at_root)
                 if reason:
                     return reason
         words, own_limit = strip_wrappers(words)
@@ -233,16 +262,16 @@ def check(text, background=False, limited=False, depth=0, cwd=None, written=None
             continue
         has_limit = limited or own_limit
         if words[0] == "cd" and len(words) > 1:
-            cwd = cwd and locate(words[1], cwd)
+            cwd, at_root = cwd and locate(words[1], cwd), words[1] in ROOTS
             continue
         written.update({locate(name, cwd): body for name, body in new_files.items()})
-        if searches_disk(words):
+        if searches_disk(words, at_root, piped):
             return DISK
         if builds_image(words) and not (in_background and has_limit):
             return BUILD
         local = base(words[0]) in SHELLS | {"eval"}
         for inner in nested(words):
-            reason = look_inside(inner, in_background, has_limit, cwd if local else None)
+            reason = look_inside(inner, in_background, has_limit, cwd if local else None, local and at_root)
             if reason:
                 return reason
         copy = copied_file(words, cwd)
@@ -253,7 +282,7 @@ def check(text, background=False, limited=False, depth=0, cwd=None, written=None
             seen.add((path, in_background, has_limit))
             on_server = base(words[0]) == "ssh"
             script = read_script(path, written, any_text=local or on_server or words[0] in {"source", "."})
-            reason = look_inside(script, in_background, has_limit, None if on_server else cwd)
+            reason = look_inside(script, in_background, has_limit, None if on_server else cwd, at_root and not on_server)
             if reason:
                 return reason
     for body in bodies:

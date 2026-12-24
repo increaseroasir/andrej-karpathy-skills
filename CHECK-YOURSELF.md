@@ -40,12 +40,12 @@ The script does not cover problems 6 to 9. Look at the last few long sessions, y
 
 ## The problems
 
-"Tested" means the fix was replayed against real past mistakes or run on real machines. "Not tested" means the cause is known, but nobody has measured the fix yet.
+"Tested" means the tool was replayed against real past mistakes or run on real machines. It does not mean anyone has measured how much time it saves. "Not tested" means the cause is known, but the fix has not been tried.
 
 | # | Problem | How to spot it | Fix | Fix status |
 |---|---|---|---|---|
 | 1 | **Whole-disk searches.** `find /` or `grep -r x /` runs for minutes. | Script | Install the hook. Search the project folder instead. | Tested |
-| 2 | **Hung image builds.** The build runs in the foreground with no time limit, so the chat waits on it. | Script | Install the hook. Run builds in the background with `timeout 900`. | Tested |
+| 2 | **Hung image builds.** The build runs in the foreground with no time limit, so the chat waits on it. | Script | Install the hook. Run builds in the background with `timeout 900`. | Hook tested. Background build not tested. |
 | 3 | **Refused commands.** One hook rewrites a command after auto mode has reviewed it, so auto mode refuses to run it. The AI then tries again. | Script. Then look in `settings.json` for a `PreToolUse` hook on `Bash` that returns `updatedInput`. | Turn off the rewriting hook, or do not use it together with auto mode. | Not tested |
 | 4 | **Commands that hit the time limit.** | Script | Find out why the command was slow before you run it again. Give slow commands a limit and run them in the background. | Not tested |
 | 5 | **Very long chats.** Every step reads the whole chat again, so each one costs more. | Script | Start a new chat for each new task, with a short handoff note. | Not tested |
@@ -80,7 +80,7 @@ The server is online but containers are not. A common cause is a firewall such a
 sudo journalctl -k --since "1 hour ago" | grep "UFW BLOCK" | grep -E "IN=(podman|docker|br-)"
 ```
 
-- **Smallest fix, no server change:** add `--network=host` to the build command. The check says so when this works. Build steps can then reach services on the server itself, so only do this with build files you trust.
+- **Smallest fix, no server change:** add `--network=host` to the build command. The check suggests this when a test container gets online that way. We tested it with a container, not with a full build. Build steps can then reach services on the server itself, so only do this with build files you trust.
 - **Lasting fix, changes the firewall:** allow container traffic out, for example `sudo ufw route allow in on podman0 out on eth0`. Use your own interface names. Not tested here. Ask the owner first.
 
 ### If `catatonit` is missing
@@ -129,14 +129,27 @@ To undo it, remove that entry from `settings.json`.
 
 ## What the hook does not catch
 
+- `du -sh /`, `tree /` and other slow commands that are not `find`, `grep`, `rg`, `ag`, `fd` or `ls`.
+- Searches started from Python or another language.
 - Commands hidden behind variables, `make` or `npm` scripts.
 - A script that was copied to a server by an earlier command and is run there later.
-- Any command it cannot parse. It lets those through, so it never blocks work by mistake.
+- Any command it cannot parse. It lets those through.
 
 `find / -maxdepth 4` or less is allowed on purpose.
 
+## What it can block by mistake
+
+The hook reads scripts but does not run them. If a script contains an image build that would be skipped this time, the hook still blocks it. Run that script in the background with a time limit, as the message says.
+
 ## How this was tested
 
-- About 16,000 past commands from one machine were replayed through the hook without running them. It blocked 46 whole-disk searches and unsafe builds, and none of 400 random normal commands. A separate text search for the same patterns turned up no other real cases.
-- The machine check ran on two Linux servers, one with Docker and one with Podman. It passed the healthy one and found the blocked network and missing program on the other.
-- Run the tests yourself: `for t in tools/test_*.py; do python3 "$t"; done`
+- **Replay:** about 16,000 different past commands from one person's machine went through the hook without being run. It blocked 42, not counting our own tests of the hook. We read all 42:
+  - 32 were real whole-disk searches.
+  - 6 were real image builds.
+  - 2 ran a script that builds only if the image is missing.
+  - 2 were false alarms: the script had a build in it, but that run skipped it.
+- **Misses:** a separate text search of the same history found no other `find /`, `grep -r /` or image build that should have been blocked. It could not find the kinds listed above.
+- **Machine check:** it ran on two Linux servers, one with Docker and one with Podman. It passed the first. On the second it found blocked container internet and a missing program.
+- **Not tested:** other people's machines, Windows, and whether this saves time over weeks of use.
+
+Run the tests yourself: `for t in tools/test_*.py; do python3 "$t"; done`

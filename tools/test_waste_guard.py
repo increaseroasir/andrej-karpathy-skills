@@ -10,7 +10,7 @@ from pathlib import Path
 HOOK = Path(__file__).with_name("waste_guard.py")
 
 
-def denied(command, background=False, cwd="/"):
+def denied(command, background=False, cwd="/tmp"):
     event = {"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command, "run_in_background": background}}
     run = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True)
     assert run.returncode == 0 and not run.stderr, run
@@ -36,6 +36,16 @@ class WholeDisk(unittest.TestCase):
             "grep -rln cdp_url / --include=*.py",
             "rg cdp_url /",
             "ls -laR /",
+            "cd / && find . -name x",
+            "cd / && find -name x",
+            "cd /; grep -rn foo .",
+            "cd / && grep -r foo",
+            "cd / && rg foo",
+            "cd / && ls -R",
+            "ssh host 'cd / && find . -name x'",
+            "cd / && bash -c 'find . -name x'",
+            "(cd /tmp; ls); cd /; find . -name x",
+            "grep -rn -e foo /",
         ]:
             with self.subTest(command):
                 self.assertTrue(denied(command))
@@ -47,6 +57,17 @@ class WholeDisk(unittest.TestCase):
             "find ~/Projects -name x",
             "find /etc /opt -name x",
             "find / -maxdepth 2 -name x",
+            "cd / && find . -maxdepth 2 -name x",
+            "cd / && find etc -name x",
+            "cd / && ls",
+            "cd / && ps aux | grep foo",
+            "cd / && cd /tmp && find . -name x",
+            "(cd / && ls); find . -name x",
+            "ssh host 'cd / && ls'; find . -name x",
+            "cd / && cat a | rg foo",
+            "grep -rn -e / src",
+            "grep -rne / src",
+            "rg -e / src",
             "grep -rn '/' src",
             "grep -rn 'find / ' .",
             "pkill -f \"find / -xdev -path\"",
@@ -70,6 +91,9 @@ class ImageBuild(unittest.TestCase):
         "docker compose -f a.yml up -d --build",
         "docker-compose build",
         "docker --context prod build .",
+        "docker image build .",
+        "docker -H tcp://x:1 buildx bake",
+        "docker-compose -f a.yml build web",
         "ssh brain 'cd /opt/x && podman build -t x .'",
         'printf "FROM a\\n" | docker build -q -t x -',
     ]
@@ -94,7 +118,8 @@ class ImageBuild(unittest.TestCase):
     def test_other_container_commands_allowed(self):
         for command in ["docker ps", "docker images | grep build", "docker compose up -d", "docker logs build",
                         "docker build --help", "npm run build", "cat docs/docker build notes.md",
-                        "docker run --rm img build", "docker builder ls"]:
+                        "docker run --rm img build", "docker builder ls", "docker image ls build", "docker compose logs build",
+                        "docker compose run build", "docker compose -f build ps", "podman image exists build"]:
             with self.subTest(command):
                 self.assertFalse(denied(command))
 
