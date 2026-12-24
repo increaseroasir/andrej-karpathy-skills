@@ -8,6 +8,8 @@ A single `CLAUDE.md` file to improve Claude Code behavior, derived from [Andrej 
 
 English | [简体中文](./README.zh.md)
 
+**Want to check your own setup?** Give your AI [CHECK-YOURSELF.md](CHECK-YOURSELF.md). It looks for common time and token wastes, shows proof, and changes nothing until you say yes.
+
 ## The Problems
 
 From Andrej's post:
@@ -20,7 +22,7 @@ From Andrej's post:
 
 ## The Solution
 
-Four principles in one file that directly address these issues:
+Five principles in one file that directly address these issues:
 
 | Principle | Addresses |
 |-----------|-----------|
@@ -28,8 +30,9 @@ Four principles in one file that directly address these issues:
 | **Simplicity First** | Overcomplication, bloated abstractions |
 | **Surgical Changes** | Orthogonal edits, touching code you shouldn't |
 | **Goal-Driven Execution** | Leverage through tests-first, verifiable success criteria |
+| **Don't Waste Time or Tokens** | Whole-disk searches, hung builds, unchecked machines |
 
-## The Four Principles in Detail
+## The Five Principles in Detail
 
 ### 1. Think Before Coding
 
@@ -96,13 +99,27 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let the LLM loop independently. Weak criteria ("make it work") require constant clarification.
 
+Limit the loop: after a failure, rerun only what failed. Do one full pass at the end.
+
+### 5. Don't Waste Time or Tokens
+
+**Bound every command. Check before the slow step.**
+
+- **Never search the whole disk** — Search the project folder, or use an index or a depth limit
+- **Run image builds in the background** — Always with a time limit
+- **Check a machine before the first build on it** — Internet inside a container, image registry, programs, memory, disk
+
+**The test:** No command can keep the session waiting without a limit.
+
+This repo includes a hook that enforces the first two and a script that does the third. See [CHECK-YOURSELF.md](CHECK-YOURSELF.md).
+
 ## Install
 
 **Option A: Claude Code Plugin (recommended)**
 
 From within Claude Code, first add the marketplace:
 ```
-/plugin marketplace add forrestchang/andrej-karpathy-skills
+/plugin marketplace add increaseroasir/andrej-karpathy-skills
 ```
 
 Then install the plugin:
@@ -116,13 +133,13 @@ This installs the guidelines as a Claude Code plugin, making the skill available
 
 New project:
 ```bash
-curl -o CLAUDE.md https://raw.githubusercontent.com/forrestchang/andrej-karpathy-skills/main/CLAUDE.md
+curl -o CLAUDE.md https://raw.githubusercontent.com/increaseroasir/andrej-karpathy-skills/main/CLAUDE.md
 ```
 
 Existing project (append):
 ```bash
 echo "" >> CLAUDE.md
-curl https://raw.githubusercontent.com/forrestchang/andrej-karpathy-skills/main/CLAUDE.md >> CLAUDE.md
+curl https://raw.githubusercontent.com/increaseroasir/andrej-karpathy-skills/main/CLAUDE.md >> CLAUDE.md
 ```
 
 ## Using with Cursor
