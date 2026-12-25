@@ -60,6 +60,18 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+Limit the loop: after a failure, rerun only what failed. Do one full pass at the end.
+
+## 5. Don't Waste Time or Tokens
+
+**Bound every command. Check before the slow step.**
+
+- Never search the whole disk. Search the project folder, or use an index or a depth limit.
+- Run image builds in the background with a time limit.
+- Before the first build on a machine, check internet inside a container, the image registry, required programs, free memory and free disk.
+
+The test: No command can keep the session waiting without a limit.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

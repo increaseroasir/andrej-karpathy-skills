@@ -20,7 +20,7 @@
 
 ## 解决方案
 
-四个原则，集中在一个文件中，直接解决这些问题：
+五个原则，集中在一个文件中，直接解决这些问题：
 
 | 原则 | 解决什么问题 |
 |-----------|-----------|
@@ -28,8 +28,9 @@
 | **简洁优先** | 过度复杂、臃肿抽象 |
 | **精准修改** | 无关编辑、触碰不应碰的代码 |
 | **目标驱动执行** | 通过测试优先、可验证的成功标准 |
+| **不浪费时间和 token** | 全盘搜索、卡住的构建、未检查的机器 |
 
-## 四个原则详解
+## 五个原则详解
 
 ### 1. 编码前思考
 
@@ -96,13 +97,27 @@ LLM 经常默默选择一种解释然后执行。这个原则强制明确推理�
 
 强有力的成功标准让 LLM 能够独立循环执行。弱标准（"让它工作"）需要不断澄清。
 
+限制循环：失败后只重新运行失败的部分，最后完整运行一次。
+
+### 5. 不浪费时间和 token
+
+**给每个命令设定界限。在耗时步骤之前先检查。**
+
+- **绝不搜索整个磁盘** — 搜索项目文件夹，或使用索引、限制深度
+- **在后台构建镜像** — 始终设置时间限制
+- **首次在某台机器上构建之前先检查它** — 容器内网络、镜像仓库、所需程序、内存、磁盘
+
+**检验标准：** 没有任何命令可以让会话无限期等待。
+
+本仓库包含一个强制执行前两条的钩子，以及一个执行第三条的脚本。参见 [CHECK-YOURSELF.md](CHECK-YOURSELF.md)（英文）。
+
 ## 安装
 
 **选项 A：Claude Code 插件（推荐）**
 
 在 Claude Code 中，首先添加插件市场：
 ```
-/plugin marketplace add forrestchang/andrej-karpathy-skills
+/plugin marketplace add increaseroasir/andrej-karpathy-skills
 ```
 
 然后安装插件：
@@ -116,13 +131,13 @@ LLM 经常默默选择一种解释然后执行。这个原则强制明确推理�
 
 新项目：
 ```bash
-curl -o CLAUDE.md https://raw.githubusercontent.com/forrestchang/andrej-karpathy-skills/main/CLAUDE.md
+curl -o CLAUDE.md https://raw.githubusercontent.com/increaseroasir/andrej-karpathy-skills/main/CLAUDE.md
 ```
 
 已有项目（追加）：
 ```bash
 echo "" >> CLAUDE.md
-curl https://raw.githubusercontent.com/forrestchang/andrej-karpathy-skills/main/CLAUDE.md >> CLAUDE.md
+curl https://raw.githubusercontent.com/increaseroasir/andrej-karpathy-skills/main/CLAUDE.md >> CLAUDE.md
 ```
 
 ## 在 Cursor 中使用
